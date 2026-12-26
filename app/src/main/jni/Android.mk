@@ -3,6 +3,7 @@ LIBUSB_ROOT := $(LOCAL_PATH)/../../../../third_party/libusb
 
 include $(LIBUSB_ROOT)/android/jni/libusb.mk
 
+LOCAL_PATH := $(call my-dir)
 include $(CLEAR_VARS)
 LOCAL_MODULE := wifit3usb
 LOCAL_SRC_FILES := usb_bridge.c
