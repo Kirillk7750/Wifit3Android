@@ -122,6 +122,82 @@ Java_com_wifit3_android_NativeUsbBridge_nativeBulkRead(
     return result;
 }
 
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_wifit3_android_NativeUsbBridge_nativeControlRead(
+        JNIEnv *env, jclass clazz, jint request_type, jint request, jint value,
+        jint index, jint length, jint timeout_ms) {
+    (void) clazz;
+    if (g_handle == NULL || length <= 0 || length > 4096) {
+        snprintf(g_last_bulk_status, sizeof(g_last_bulk_status), "Control IN failed: invalid handle or length");
+        return NULL;
+    }
+    unsigned char *buffer = (unsigned char *) calloc((size_t) length, 1);
+    if (buffer == NULL) {
+        snprintf(g_last_bulk_status, sizeof(g_last_bulk_status), "Control IN failed: out of memory");
+        return NULL;
+    }
+    int rc = libusb_control_transfer(g_handle, (uint8_t) request_type, (uint8_t) request,
+                                     (uint16_t) value, (uint16_t) index, buffer,
+                                     (uint16_t) length, (unsigned int) timeout_ms);
+    if (rc < 0) {
+        snprintf(g_last_bulk_status, sizeof(g_last_bulk_status),
+                 "Control IN failed: %s (%d), req=0x%02x value=0x%04x",
+                 libusb_error_name(rc), rc, request, value);
+        free(buffer);
+        return NULL;
+    }
+    snprintf(g_last_bulk_status, sizeof(g_last_bulk_status),
+             "Control IN success: %d bytes, req=0x%02x value=0x%04x", rc, request, value);
+    jbyteArray result = (*env)->NewByteArray(env, rc);
+    if (result != NULL && rc > 0) {
+        (*env)->SetByteArrayRegion(env, result, 0, rc, (const jbyte *) buffer);
+    }
+    free(buffer);
+    return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_wifit3_android_NativeUsbBridge_nativeControlWrite(
+        JNIEnv *env, jclass clazz, jint request_type, jint request, jint value,
+        jint index, jbyteArray payload, jint timeout_ms) {
+    (void) clazz;
+    if (g_handle == NULL || payload == NULL) return LIBUSB_ERROR_NO_DEVICE;
+    jsize length = (*env)->GetArrayLength(env, payload);
+    if (length > 4096) return LIBUSB_ERROR_INVALID_PARAM;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, payload, NULL);
+    if (bytes == NULL) return LIBUSB_ERROR_NO_MEM;
+    int rc = libusb_control_transfer(g_handle, (uint8_t) request_type, (uint8_t) request,
+                                     (uint16_t) value, (uint16_t) index,
+                                     (unsigned char *) bytes, (uint16_t) length,
+                                     (unsigned int) timeout_ms);
+    (*env)->ReleaseByteArrayElements(env, payload, bytes, JNI_ABORT);
+    snprintf(g_last_bulk_status, sizeof(g_last_bulk_status),
+             "Control OUT %s: %d, req=0x%02x value=0x%04x",
+             rc < 0 ? libusb_error_name(rc) : "success", rc, request, value);
+    return rc;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_wifit3_android_NativeUsbBridge_nativeBulkWrite(
+        JNIEnv *env, jclass clazz, jint endpoint, jbyteArray payload, jint timeout_ms) {
+    (void) clazz;
+    if (g_handle == NULL || payload == NULL) return LIBUSB_ERROR_NO_DEVICE;
+    jsize length = (*env)->GetArrayLength(env, payload);
+    if (length <= 0 || length > 65536) return LIBUSB_ERROR_INVALID_PARAM;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, payload, NULL);
+    if (bytes == NULL) return LIBUSB_ERROR_NO_MEM;
+    int transferred = 0;
+    int rc = libusb_bulk_transfer(g_handle, (unsigned char) endpoint,
+                                  (unsigned char *) bytes, length, &transferred,
+                                  (unsigned int) timeout_ms);
+    (*env)->ReleaseByteArrayElements(env, payload, bytes, JNI_ABORT);
+    snprintf(g_last_bulk_status, sizeof(g_last_bulk_status),
+             "Bulk OUT %s: rc=%d transferred=%d endpoint=0x%02x",
+             rc < 0 ? libusb_error_name(rc) : "success", rc, transferred, endpoint);
+    return rc < 0 ? rc : transferred;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_wifit3_android_NativeUsbBridge_nativeLastBulkStatus(
         JNIEnv *env, jclass clazz) {
