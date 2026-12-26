@@ -52,7 +52,7 @@ class UsbTransport(private val usbManager: UsbManager) {
         summary += "Конфигураций: ${device.configurationCount}; интерфейсов в активной конфигурации: ${device.interfaceCount}"
         for (c in 0 until device.configurationCount) {
             val config = device.getConfiguration(c)
-            summary += "Config[$c]: id=${config.id}, interfaces=${config.interfaceCount}, attributes=0x%02x, maxPower=${config.maxPower}".format(config.configurationValue)
+            summary += "Config[$c]: id=${config.id}, interfaces=${config.interfaceCount}, attributes=0x%02x, maxPower=${config.maxPower}".format(config.attributes)
             for (i in 0 until config.interfaceCount) {
                 val intf = config.getInterface(i)
                 summary += "  Interface[$i]: id=${intf.id}, alt=${intf.alternateSetting}, class/sub/proto=%02x/%02x/%02x, endpoints=${intf.endpointCount}".format(
