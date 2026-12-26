@@ -51,34 +51,83 @@ def read_chip_id():
         return "Chip ID probe error: " + type(exc).__name__ + ": " + str(exc)
 
 
+class _AndroidUsbDeviceFacade:
+    """Minimal PyUSB Device surface for the upstream RTL8821CU read path."""
+
+    def __init__(self, bridge):
+        self._bridge = bridge
+
+    def ctrl_transfer(self, bmRequestType, bRequest, wValue=0, wIndex=0,
+                      data_or_wLength=None, timeout=None):
+        # This app-stage adapter is deliberately IN-only. It does not expose
+        # vendor writes, bulk OUT, firmware upload, or register modification.
+        if (bmRequestType & 0x80) == 0:
+            raise PermissionError("Android diagnostic backend blocks USB OUT/control writes")
+        if bmRequestType != 0xC0 or bRequest != 0x05 or wIndex != 0:
+            raise ValueError("Unsupported RTL8821CU vendor control read")
+        if not isinstance(data_or_wLength, int):
+            raise ValueError("Control IN requires an explicit read length")
+        data = self._bridge.nativeControlRead(
+            bmRequestType, bRequest, wValue, wIndex, data_or_wLength,
+            700 if timeout is None else int(timeout)
+        )
+        if data is None:
+            from usb.core import USBError
+            raise USBError(str(self._bridge.nativeLastBulkStatus()), errno=5)
+        return bytes(data)
+
+
+class _AndroidReadOnlyRtl8821cuTransport:
+    """Use upstream register-read/retry logic, while suppressing its page-mirror write."""
+
+    def __new__(cls, device):
+        from wifit3.chips.rtl8821cu_dkms.transport import Rtl8821cuTransport
+
+        class ReadOnlyTransport(Rtl8821cuTransport):
+            def _mirror(self, low_byte):
+                # Upstream transport writes 0x4E0 after ON-section reads.
+                # Omitted here to keep this diagnostic strictly read-only.
+                return None
+
+            def writeN(self, addr, data):
+                raise PermissionError("Read-only Android diagnostic: register writes disabled")
+
+            def bulk_out(self, addr, data):
+                raise PermissionError("Read-only Android diagnostic: Bulk OUT disabled")
+
+            def usb_write_port(self, bulkout_id, data):
+                raise PermissionError("Read-only Android diagnostic: TX disabled")
+
+        return ReadOnlyTransport(device)
+
+
 def read_chip_registers():
-    """Read chip identification/status registers with vendor IN requests only.
-    Deliberately bypasses the upstream transport's 0x4E0 page-confirm write:
-    this diagnostic performs no USB OUT/control writes.
-    """
+    """Read chip/version/status through upstream RTL8821CU transport read methods only."""
     try:
         from java import jclass
         bridge = jclass("com.wifit3.android.NativeUsbBridge")
-        registers = (
-            ("SYS_CFG1", 0x00F0, 4),
-            ("SYS_STATUS1", 0x00F4, 4),
-            ("WL_BT_PWR_CTRL", 0x0068, 4),
+        from wifit3.chips.rtl8821cu_dkms import chipid
+        device = _AndroidUsbDeviceFacade(bridge)
+        transport = _AndroidReadOnlyRtl8821cuTransport(device)
+
+        reads = (
+            ("SYS_CFG2", chipid.REG_SYS_CFG2, 1, transport.read8),
+            ("SYS_CFG1", chipid.REG_SYS_CFG1, 4, transport.read32),
+            ("SYS_STATUS1", chipid.REG_SYS_STATUS1, 4, transport.read32),
+            ("WL_BT_PWR_CTRL", chipid.REG_WL_BT_PWR_CTRL, 4, transport.read32),
         )
-        lines = ["RTL8821CU read-only register snapshot:"]
-        for name, address, length in registers:
-            data = bridge.nativeControlRead(0xC0, 0x05, address, 0x0000, length, 700)
-            if data is None:
-                lines.append("%s[0x%04X]: ERROR — %s" % (
-                    name, address, bridge.nativeLastBulkStatus()
+        lines = ["RTL8821CU upstream transport — read-only snapshot:"]
+        for name, address, length, reader in reads:
+            try:
+                value = reader(address)
+                lines.append("%s[0x%04X] = 0x%0*X" % (
+                    name, address, length * 2, value
                 ))
-                continue
-            if len(data) != length:
-                lines.append("%s[0x%04X]: short read %d/%d" % (
-                    name, address, len(data), length
+            except Exception as exc:
+                lines.append("%s[0x%04X] ERROR: %s: %s" % (
+                    name, address, type(exc).__name__, str(exc)
                 ))
-                continue
-            value = int.from_bytes(bytes(data), "little")
-            lines.append("%s[0x%04X] = 0x%08X" % (name, address, value))
+        lines.append("USB OUT/control writes and firmware upload are blocked.")
         return "\\n".join(lines)
     except Exception as exc:
-        return "Register snapshot error: " + type(exc).__name__ + ": " + str(exc)
+        return "RTL8821CU transport diagnostic error: " + type(exc).__name__ + ": " + str(exc)
