@@ -8,6 +8,7 @@ plugins {
 android {
     namespace = "com.wifit3.android"
     compileSdk = 36
+    ndkVersion = "27.2.12479018"
     defaultConfig {
         applicationId = "com.wifit3.android"
         minSdk = 26
@@ -24,6 +25,9 @@ android {
         jvmTarget = "17"
     }
     buildFeatures { compose = true }
+    externalNativeBuild {
+        ndkBuild { path = file("src/main/jni/Android.mk") }
+    }
 }
 
 chaquopy {
