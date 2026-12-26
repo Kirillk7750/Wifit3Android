@@ -1,3 +1,5 @@
+"""Android-side RTL8821CU diagnostics using the app-owned native libusb handle."""
+
 def diagnostics():
     try:
         import usb.core
@@ -14,18 +16,36 @@ def diagnostics():
         )
         driver_status = (
             "RTL8821CU driver package imported; "
-            + ("MU6H v1.3 (2c4e:0105) is in its supported-ID table"
-               if mu6h_supported else "MU6H VID:PID is missing from supported-ID table")
+            + ("MU6H v1.3 (2c4e:0105) supported"
+               if mu6h_supported else "MU6H VID:PID missing from supported-ID table")
             + "; class=" + driver_class.__name__
         )
     except Exception as exc:
         driver_status = "RTL8821CU driver import failed: " + type(exc).__name__ + ": " + str(exc)
 
     return (
-        "Python 3.11 embedded; "
-        + usb_status
-        + "; "
-        + driver_status
-        + ". Android USB Host transport is still a diagnostic-only bridge; "
-        + "driver hardware initialization is not connected yet."
+        "Python 3.11 embedded; " + usb_status + "; " + driver_status
+        + ". Native libusb bridge ready; read-only chip-ID probe available. "
+        + "Full driver initialization and monitor mode are not connected yet."
     )
+
+
+def read_chip_id():
+    """Read RTL8821CU SYS_CFG2 (0xFC) through vendor IN control request only.
+    No register writes, firmware upload, or bulk OUT are performed.
+    """
+    try:
+        from java import jclass
+        bridge = jclass("com.wifit3.android.NativeUsbBridge")
+        # USB_DIR_IN | USB_TYPE_VENDOR | USB_RECIP_DEVICE
+        data = bridge.nativeControlRead(0xC0, 0x05, 0x00FC, 0x0000, 1, 500)
+        if data is None:
+            return "Chip ID read failed: " + str(bridge.nativeLastBulkStatus())
+        if len(data) != 1:
+            return "Chip ID read returned unexpected length: " + str(len(data))
+        chip_id = data[0] & 0xFF
+        if chip_id == 0x09:
+            return "SYS_CFG2[0xFC] = 0x09 — RTL8821C chip ID confirmed."
+        return "SYS_CFG2[0xFC] = 0x%02X — value differs from RTL8821C expected 0x09." % chip_id
+    except Exception as exc:
+        return "Chip ID probe error: " + type(exc).__name__ + ": " + str(exc)
