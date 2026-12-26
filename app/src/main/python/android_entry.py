@@ -49,3 +49,36 @@ def read_chip_id():
         return "SYS_CFG2[0xFC] = 0x%02X — value differs from RTL8821C expected 0x09." % chip_id
     except Exception as exc:
         return "Chip ID probe error: " + type(exc).__name__ + ": " + str(exc)
+
+
+def read_chip_registers():
+    """Read chip identification/status registers with vendor IN requests only.
+    Deliberately bypasses the upstream transport's 0x4E0 page-confirm write:
+    this diagnostic performs no USB OUT/control writes.
+    """
+    try:
+        from java import jclass
+        bridge = jclass("com.wifit3.android.NativeUsbBridge")
+        registers = (
+            ("SYS_CFG1", 0x00F0, 4),
+            ("SYS_STATUS1", 0x00F4, 4),
+            ("WL_BT_PWR_CTRL", 0x0068, 4),
+        )
+        lines = ["RTL8821CU read-only register snapshot:"]
+        for name, address, length in registers:
+            data = bridge.nativeControlRead(0xC0, 0x05, address, 0x0000, length, 700)
+            if data is None:
+                lines.append("%s[0x%04X]: ERROR — %s" % (
+                    name, address, bridge.nativeLastBulkStatus()
+                ))
+                continue
+            if len(data) != length:
+                lines.append("%s[0x%04X]: short read %d/%d" % (
+                    name, address, len(data), length
+                ))
+                continue
+            value = int.from_bytes(bytes(data), "little")
+            lines.append("%s[0x%04X] = 0x%08X" % (name, address, value))
+        return "\\n".join(lines)
+    except Exception as exc:
+        return "Register snapshot error: " + type(exc).__name__ + ": " + str(exc)
