@@ -76,7 +76,7 @@ Java_com_wifit3_android_NativeUsbBridge_nativeOpen(
     char msg[192];
     snprintf(msg, sizeof(msg),
              "libusb %s: wrapped Android FD; device %04x:%04x; interface %d claimed",
-             LIBUSB_API_VERSION_STRING, desc.idVendor, desc.idProduct, interface_number);
+             "1.0.30", desc.idVendor, desc.idProduct, interface_number);
     return (*env)->NewStringUTF(env, msg);
 }
 
@@ -93,7 +93,7 @@ Java_com_wifit3_android_NativeUsbBridge_nativeBulkRead(
     int transferred = 0;
     int rc = libusb_bulk_transfer(g_handle, (unsigned char) endpoint, buffer,
                                   size, &transferred, (unsigned int) timeout_ms);
-    if (rc != LIBUSB_SUCCESS && rc != LIBUSB_ERROR_TIMEOUT) {
+    if (rc != LIBUSB_SUCCESS) {
         free(buffer);
         return NULL;
     }
