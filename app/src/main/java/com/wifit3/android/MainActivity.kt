@@ -124,6 +124,16 @@ class MainActivity : ComponentActivity() {
                         Text(transportStatus.value, style = MaterialTheme.typography.bodyMedium)
                         if (transport.isOpen()) {
                             Button(onClick = {
+                                Thread {
+                                    val result = try {
+                                        transport.readBulkInOnce()
+                                    } catch (e: Exception) {
+                                        "Ошибка Bulk IN: ${e.javaClass.simpleName}: ${e.message}"
+                                    }
+                                    runOnUiThread { transportStatus.value = result }
+                                }.start()
+                            }) { Text("Проверить Bulk IN (только чтение)") }
+                            Button(onClick = {
                                 transport.close()
                                 transportStatus.value = "USB-транспорт закрыт"
                             }) { Text("Закрыть USB-транспорт") }
