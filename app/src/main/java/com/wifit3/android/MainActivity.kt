@@ -126,6 +126,17 @@ class MainActivity : ComponentActivity() {
                             Button(onClick = {
                                 Thread {
                                     val result = try {
+                                        Python.getInstance().getModule("android_entry")
+                                            .callAttr("read_chip_id").toString()
+                                    } catch (e: Exception) {
+                                        "Ошибка Chip ID: ${e.javaClass.simpleName}: ${e.message}"
+                                    }
+                                    runOnUiThread { transportStatus.value = result }
+                                }.start()
+                            }) { Text("Прочитать Chip ID (только чтение)") }
+                            Button(onClick = {
+                                Thread {
+                                    val result = try {
                                         transport.readBulkInOnce()
                                     } catch (e: Exception) {
                                         "Ошибка Bulk IN: ${e.javaClass.simpleName}: ${e.message}"
