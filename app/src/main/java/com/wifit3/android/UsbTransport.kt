@@ -7,9 +7,9 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 
 /**
- * Android USB Host transport probe.
- * Opens and claims interface 0, enumerates descriptors and supports a
- * read-only Bulk IN probe. It intentionally sends no vendor commands/data.
+ * Android USB Host + native libusb transport probe.
+ * Android grants access and supplies the FD; native libusb wraps it and claims
+ * the interface. Only a read-only Bulk IN probe is exposed at this stage.
  */
 class UsbTransport(private val usbManager: UsbManager) {
     private var connection: UsbDeviceConnection? = null
@@ -27,7 +27,7 @@ class UsbTransport(private val usbManager: UsbManager) {
         val descriptorSummary: List<String>
     ) {
         fun asText(): String = buildString {
-            appendLine("USB-транспорт открыт")
+            appendLine("Android USB открыт; интерфейс захвачен через native libusb")
             appendLine("Интерфейс захвачен: $interfaceId")
             appendLine("Class/Subclass/Protocol: %02x/%02x/%02x".format(
                 interfaceClass, interfaceSubclass, interfaceProtocol
