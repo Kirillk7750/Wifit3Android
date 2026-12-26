@@ -3,7 +3,6 @@ package com.wifit3.android
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
-import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 
 /**
@@ -119,9 +118,9 @@ class UsbTransport(private val usbManager: UsbManager) {
         connection ?: error("USB-транспорт закрыт")
         val endpoint = bulkInEndpoint ?: error("Bulk IN endpoint не найден")
         val data = NativeUsbBridge.nativeBulkRead(endpoint.address, bufferSize.coerceIn(1, 4096), timeoutMs)
-            ?: return "libusb Bulk IN: тайм-аут или ошибка чтения (данные не отправлялись)"
+            ?: return "libusb ${NativeUsbBridge.nativeLastBulkStatus()} (данные не отправлялись)"
         return if (data.isEmpty()) {
-            "libusb Bulk IN: получено 0 байт"
+            "libusb Bulk IN: получено 0 байт; ${NativeUsbBridge.nativeLastBulkStatus()}"
         } else {
             "libusb Bulk IN: получено ${data.size} байт; HEX: " +
                 data.joinToString(" ") { "%02X".format(it) }
