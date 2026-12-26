@@ -25,13 +25,16 @@ import com.chaquo.python.android.AndroidPlatform
 class MainActivity : ComponentActivity() {
     private val actionUsbPermission = "com.wifit3.android.USB_PERMISSION"
     private lateinit var usb: UsbManager
+    private lateinit var transport: UsbTransport
     private val devices = mutableStateListOf<UsbDevice>()
     private val status = mutableStateOf("Запуск Python…")
     private val permissionStatus = mutableStateOf("USB-доступ ещё не запрашивался")
+    private val transportStatus = mutableStateOf("USB-транспорт закрыт")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         usb = getSystemService(Context.USB_SERVICE) as UsbManager
+        transport = UsbTransport(usb)
         if (!Python.isStarted()) Python.start(AndroidPlatform(this))
         status.value = try {
             Python.getInstance().getModule("android_entry").callAttr("diagnostics").toString()
@@ -95,6 +98,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openTransport(device: UsbDevice) {
+        try {
+            val result = transport.open(device)
+            transportStatus.value = result.asText()
+        } catch (e: Exception) {
+            transport.close()
+            transportStatus.value = "Ошибка USB-транспорта: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
     private fun render() {
         setContent {
             MaterialTheme {
@@ -107,14 +120,28 @@ class MainActivity : ComponentActivity() {
                         Button(onClick = { refreshDevices() }) { Text("Обновить USB") }
                         Spacer(Modifier.height(8.dp))
                         Text(permissionStatus.value, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Text(transportStatus.value, style = MaterialTheme.typography.bodyMedium)
+                        if (transport.isOpen()) {
+                            Button(onClick = {
+                                transport.close()
+                                transportStatus.value = "USB-транспорт закрыт"
+                            }) { Text("Закрыть USB-транспорт") }
+                        }
                         LazyColumn {
                             items(devices, key = { it.deviceName }) { device ->
                                 val info = "${device.deviceName}: VID=%04x PID=%04x interfaces=%d".format(
                                     device.vendorId, device.productId, device.interfaceCount
                                 )
                                 Text(info, Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                                TextButton(onClick = { requestUsbPermission(device) }) {
-                                    Text(if (usb.hasPermission(device)) "USB-доступ получен" else "Запросить USB-доступ")
+                                Row {
+                                    TextButton(onClick = { requestUsbPermission(device) }) {
+                                        Text(if (usb.hasPermission(device)) "USB-доступ получен" else "Запросить USB-доступ")
+                                    }
+                                    TextButton(
+                                        enabled = usb.hasPermission(device) && !transport.isOpen(),
+                                        onClick = { openTransport(device) }
+                                    ) { Text("Открыть USB-транспорт") }
                                 }
                                 HorizontalDivider()
                             }
@@ -126,6 +153,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        transport.close()
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         super.onDestroy()
     }
