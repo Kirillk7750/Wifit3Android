@@ -13,7 +13,6 @@ import android.hardware.usb.UsbManager
  */
 class UsbTransport(private val usbManager: UsbManager) {
     private var connection: UsbDeviceConnection? = null
-    private var claimedInterface: UsbInterface? = null
     private var bulkInEndpoint: UsbEndpoint? = null
 
     data class ProbeResult(
@@ -64,13 +63,23 @@ class UsbTransport(private val usbManager: UsbManager) {
         val usbInterface = device.getInterface(0)
         val usbConnection = usbManager.openDevice(device)
             ?: error("Android не смог открыть USB-устройство")
-        if (!usbConnection.claimInterface(usbInterface, true)) {
+        val fd = usbConnection.fileDescriptor
+        if (fd < 0) {
             usbConnection.close()
-            error("Не удалось захватить USB-интерфейс ${usbInterface.id}")
+            error("Android не предоставил файловый дескриптор USB")
+        }
+        val nativeStatus = try {
+            NativeUsbBridge.nativeOpen(fd, usbInterface.id)
+        } catch (e: UnsatisfiedLinkError) {
+            usbConnection.close()
+            error("Нативный libusb не загружен: ${e.message}")
+        }
+        if (!nativeStatus.startsWith("libusb ")) {
+            usbConnection.close()
+            error(nativeStatus)
         }
 
         connection = usbConnection
-        claimedInterface = usbInterface
 
         val endpointLines = mutableListOf<String>()
         var bulkIn = 0
@@ -107,29 +116,25 @@ class UsbTransport(private val usbManager: UsbManager) {
     /** Read-only probe: waits briefly for incoming data and sends nothing. */
     @Synchronized
     fun readBulkInOnce(bufferSize: Int = 512, timeoutMs: Int = 700): String {
-        val conn = connection ?: error("USB-транспорт закрыт")
+        connection ?: error("USB-транспорт закрыт")
         val endpoint = bulkInEndpoint ?: error("Bulk IN endpoint не найден")
-        val buffer = ByteArray(bufferSize.coerceIn(1, 4096))
-        val count = conn.bulkTransfer(endpoint, buffer, buffer.size, timeoutMs)
-        return when {
-            count < 0 -> "Bulk IN: тайм-аут/нет данных (ничего не отправлялось)"
-            count == 0 -> "Bulk IN: получено 0 байт"
-            else -> "Bulk IN: получено $count байт; HEX: " +
-                buffer.take(count).joinToString(" ") { "%02X".format(it) }
+        val data = NativeUsbBridge.nativeBulkRead(endpoint.address, bufferSize.coerceIn(1, 4096), timeoutMs)
+            ?: return "libusb Bulk IN: тайм-аут или ошибка чтения (данные не отправлялись)"
+        return if (data.isEmpty()) {
+            "libusb Bulk IN: получено 0 байт"
+        } else {
+            "libusb Bulk IN: получено ${data.size} байт; HEX: " +
+                data.joinToString(" ") { "%02X".format(it) }
         }
     }
 
     @Synchronized
     fun close() {
         val oldConnection = connection
-        val oldInterface = claimedInterface
         connection = null
-        claimedInterface = null
         bulkInEndpoint = null
         if (oldConnection != null) {
-            if (oldInterface != null) {
-                try { oldConnection.releaseInterface(oldInterface) } catch (_: Exception) {}
-            }
+            try { NativeUsbBridge.nativeClose() } catch (_: Exception) {}
             oldConnection.close()
         }
     }
